@@ -2,51 +2,57 @@ name: test
 
 on:
   push:
-    branches: [ "main" ]
+    branches: [main]
   pull_request:
-    branches: [ "main" ]
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 env:
-  TESTFLAGS: -v
-  BUILDFLAGS: -v
+  GOTOOLCHAIN: local
 
 jobs:
   build:
     strategy:
+      fail-fast: false
       matrix:
-        go-version:
-          - 1.21.x      # oldest supported (see go.mod)
-          - oldstable
-          - stable
+        go-version: [1.26.x, stable]
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
-    - uses: actions/checkout@v4
-    
-    - name: Set up Go
-      uses: actions/setup-go@v5
-      with:
-        go-version: ${{ matrix.go-version }}
-    
-    - name: Build
-      run: |
-        make build
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: ${{ matrix.go-version }}
+      - run: go build ./...
+      - run: go test -race -shuffle=on -coverprofile cover.out ./...
+      - name: Upload coverage
+        if: runner.os == 'Linux' && matrix.go-version == 'stable'
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          files: cover.out
+          disable_search: true
 
-    - name: lint
-      uses: golangci/golangci-lint-action@v7
-      with:
-        version: v2.0
-        args: --print-resources-usage --timeout=10m --verbose
-
-    - name: Test
-      run: |
-        make coverage
-
-    - name: Codecov
-      uses: codecov/codecov-action@v5
-      with:
-        directory: ./
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          # Keep lint on the module's Go version when stable advances.
+          go-version-file: go.mod
+      - run: go mod tidy -diff
+      - uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
