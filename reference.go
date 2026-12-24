@@ -19,7 +19,7 @@
 //
 //	digest                          := digest-algorithm ":" digest-hex
 //	digest-algorithm                := digest-algorithm-component [ digest-algorithm-separator digest-algorithm-component ]*
-//	digest-algorithm-separator      := /[+.-_]/
+//	digest-algorithm-separator      := /[-_+.]/
 //	digest-algorithm-component      := /[A-Za-z][A-Za-z0-9]*/
 //	digest-hex                      := /[0-9a-fA-F]{32,}/ ; At least 128 bit digest value
 //
@@ -52,7 +52,7 @@ package reference
 import (
 	"errors"
 	"fmt"
-	"net"
+	"net/netip"
 	"strings"
 
 	"github.com/opencontainers/go-digest"
@@ -213,7 +213,11 @@ func validateIPv6Host(domain string) error {
 		return nil
 	}
 	end := strings.IndexByte(domain, ']')
-	if end <= 1 || net.ParseIP(domain[1:end]) == nil {
+	if end <= 1 {
+		return ErrReferenceInvalidFormat
+	}
+	ip, err := netip.ParseAddr(domain[1:end])
+	if err != nil || !ip.Is6() || ip.Zone() != "" {
 		return ErrReferenceInvalidFormat
 	}
 	return nil
