@@ -820,3 +820,45 @@ func TestParseNamed(t *testing.T) {
 		})
 	}
 }
+
+func TestParseRejectsOutOfRangePort(t *testing.T) {
+	t.Parallel()
+	for _, input := range []string{
+		"example.com:0/foo",
+		"example.com:65536/foo",
+		"example.com:99999/foo",
+		"[::1]:0/foo",
+		"[::1]:65536/foo",
+	} {
+		if _, err := Parse(input); err == nil {
+			t.Errorf("Parse(%q) succeeded, want error", input)
+		}
+		if _, err := WithName(input); err == nil {
+			t.Errorf("WithName(%q) succeeded, want error", input)
+		}
+		if _, err := ParseNormalizedNamed(input); err == nil {
+			t.Errorf("ParseNormalizedNamed(%q) succeeded, want error", input)
+		}
+	}
+	for _, input := range []string{"example.com:65535/foo", "example.com:00080/foo", "[::1]:5000/foo"} {
+		if _, err := Parse(input); err != nil {
+			t.Errorf("Parse(%q) error: %v", input, err)
+		}
+	}
+}
+
+func TestParseNormalizedNamedUppercaseDigestAlgorithm(t *testing.T) {
+	t.Parallel()
+	digest := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	_, err := ParseNormalizedNamed("foo@SHA256:" + digest)
+	if err == nil {
+		t.Fatal("expected error for uppercase digest algorithm")
+	}
+	if strings.Contains(err.Error(), "must be lowercase") {
+		t.Errorf("uppercase digest algorithm reported as repository name: %v", err)
+	}
+	_, err = ParseNormalizedNamed("Foo@sha256:" + digest)
+	if err == nil || !strings.Contains(err.Error(), "repository name (library/Foo) must be lowercase") {
+		t.Errorf("uppercase repository name error = %v", err)
+	}
+}
