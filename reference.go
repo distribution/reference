@@ -53,6 +53,7 @@ import (
 	"errors"
 	"fmt"
 	"net/netip"
+	"strconv"
 	"strings"
 
 	"github.com/opencontainers/go-digest"
@@ -204,20 +205,37 @@ func Path(named Named) (name string) {
 	return path
 }
 
-// validateIPv6Host rejects a bracketed host that is not an IP address.
-// The reference grammar uses an RFC 3986 IPv6address. The name regexp only
-// checks that the brackets contain hex digits and colons, so "[:::]" and
-// "[fd00123123123]" used to parse.
-func validateIPv6Host(domain string) error {
-	if domain == "" || domain[0] != '[' {
+// validateDomain rejects a bracketed host that is not an IP address, and a
+// port outside the TCP range. The reference grammar uses an RFC 3986
+// IPv6address. The name regexp only checks that the brackets contain hex
+// digits and colons, so "[:::]" and "[fd00123123123]" used to parse, and it
+// bounds the port to digits only, so "example.com:99999" used to parse.
+func validateDomain(domain string) error {
+	port := ""
+	if domain != "" && domain[0] == '[' {
+		end := strings.IndexByte(domain, ']')
+		if end <= 1 {
+			return ErrReferenceInvalidFormat
+		}
+		ip, err := netip.ParseAddr(domain[1:end])
+		if err != nil || !ip.Is6() || ip.Zone() != "" {
+			return ErrReferenceInvalidFormat
+		}
+		rest := domain[end+1:]
+		if rest == "" {
+			return nil
+		}
+		if rest[0] != ':' {
+			return ErrReferenceInvalidFormat
+		}
+		port = rest[1:]
+	} else if i := strings.LastIndexByte(domain, ':'); i >= 0 {
+		port = domain[i+1:]
+	} else {
 		return nil
 	}
-	end := strings.IndexByte(domain, ']')
-	if end <= 1 {
-		return ErrReferenceInvalidFormat
-	}
-	ip, err := netip.ParseAddr(domain[1:end])
-	if err != nil || !ip.Is6() || ip.Zone() != "" {
+	n, err := strconv.Atoi(port)
+	if err != nil || n < 1 || n > 65535 {
 		return ErrReferenceInvalidFormat
 	}
 	return nil
@@ -275,7 +293,7 @@ func Parse(s string) (Reference, error) {
 	if len(repo.path) > RepositoryNameTotalLengthMax {
 		return nil, ErrNameTooLong
 	}
-	if err := validateIPv6Host(repo.domain); err != nil {
+	if err := validateDomain(repo.domain); err != nil {
 		return nil, err
 	}
 
@@ -352,7 +370,7 @@ func WithName(name string) (Named, error) {
 	if len(match[2]) > RepositoryNameTotalLengthMax {
 		return nil, ErrNameTooLong
 	}
-	if err := validateIPv6Host(match[1]); err != nil {
+	if err := validateDomain(match[1]); err != nil {
 		return nil, err
 	}
 

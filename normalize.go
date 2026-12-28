@@ -68,11 +68,12 @@ func ParseNormalizedNamed(s string) (Named, error) {
 		return nil, fmt.Errorf("invalid repository name (%s), cannot specify 64-byte hexadecimal strings", s)
 	}
 	domain, remainder := splitDockerDomain(s)
-	var remote string
-	if tagSep := strings.IndexRune(remainder, ':'); tagSep > -1 {
-		remote = remainder[:tagSep]
-	} else {
-		remote = remainder
+	// The repository name ends at the tag (":") or digest ("@") separator,
+	// whichever comes first. Cutting only at ":" would include a digest
+	// algorithm such as "SHA256" in the name checked below.
+	remote := remainder
+	if sep := strings.IndexAny(remainder, ":@"); sep > -1 {
+		remote = remainder[:sep]
 	}
 	if hasUpperASCII(remote) {
 		return nil, fmt.Errorf("invalid reference format: repository name (%s) must be lowercase", remote)
